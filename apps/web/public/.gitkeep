@@ -1,0 +1,7 @@
+# Mantém apps/web/public/ versionada mesmo vazia.
+#
+# O standalone do Next NÃO copia esta pasta automaticamente, então o
+# docker/Dockerfile.web faz `COPY apps/web/public ./apps/web/public` no estágio
+# runner. Sem a pasta existir no repo, esse COPY falha o build
+# ("/app/apps/web/public": not found). Assets estáticos (favicon, imagens
+# públicas) entram aqui; este arquivo só garante que o diretório exista.

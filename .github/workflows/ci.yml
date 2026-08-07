@@ -1,0 +1,59 @@
+name: CI
+
+# Portão de integração do 2º ciclo do endurecimento (T10.5 · Fase F-1).
+#
+# O Coolify constrói a imagem a partir de `docker/Dockerfile.web` NO DEPLOY —
+# este workflow NÃO builda a imagem. Ele protege o MERGE: typecheck + testes +
+# auditoria de dependências. Uma falha aqui barra o PR antes de ele virar deploy,
+# que é onde uma regressão (ex.: um lockfile trazendo `next` abaixo do piso do
+# CVE-2025-29927, ou uma dependência com vulnerabilidade high) sairia cara.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Corta execuções antigas do mesmo ref quando um novo push chega.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # pnpm ANTES do setup-node: o cache do setup-node (`cache: pnpm`) precisa
+      # do pnpm já disponível para localizar o store. A versão sai do campo
+      # `packageManager` do package.json da raiz (pnpm@9.15.0).
+      - name: Instalar pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      # Mesmo comando do estágio `deps` do Dockerfile: instala do lockfile
+      # congelado (o `postinstall` de @rnc/db roda `prisma generate`, que o teste
+      # de interop de enums exige).
+      - name: Instalar dependências (lockfile congelado)
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck (todos os pacotes)
+        run: pnpm -r typecheck
+
+      # Nunca rodamos os testes na máquina de dev, mas no CI eles são o portão.
+      - name: Testes (todos os pacotes)
+        run: pnpm -r test
+
+      # Gate de supply chain: FALHA em vulnerabilidade high/critical nas
+      # dependências de PRODUÇÃO. `--prod` ignora as devDependencies (vitest,
+      # eslint, tsc), que não sobem para o contêiner; o que importa é o que roda
+      # em produção. Manter o piso do `next` (>=15.2.3) é exatamente o tipo de
+      # regressão que este gate pega se um lockfile a reintroduzir.
+      - name: Auditoria de dependências de produção (high+)
+        run: pnpm audit --prod --audit-level=high

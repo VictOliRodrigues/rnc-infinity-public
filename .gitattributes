@@ -1,0 +1,12 @@
+# Normalização de fim de linha.
+#
+# Scripts shell PRECISAM ser LF: em checkout no Windows, CRLF quebraria o
+# shebang (`#!/bin/sh`) dentro do contêiner Alpine (erro "no such file").
+*.sh text eol=lf
+docker/entrypoint.web.sh text eol=lf
+
+# Caddyfile também roda em Linux — mantém LF.
+Caddyfile text eol=lf
+
+# Deixa o Git normalizar o resto automaticamente por conteúdo.
+* text=auto

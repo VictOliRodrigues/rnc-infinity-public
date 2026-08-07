@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Sistema de RNC + RAC — guias de treinamento por papel</title>
+<!--
+  Os cinco guias de treinamento, em sequência, prontos para imprimir.
+
+  COMO USAR: abra este arquivo no navegador e faça Imprimir → "Salvar como PDF"
+  (ou mande direto para a impressora). Sai um guia por folha A4. Para imprimir só
+  um papel, use o intervalo de páginas: 1 emitente · 2 tratativa RNC ·
+  3 processo RAC · 4 ação RAC · 5 RGQ.
+
+  ANTES DE IMPRIMIR: troque <ip-do-servidor> pelo IP real do servidor. Ele
+  aparece uma vez em cada guia, marcado com a classe .url.
+
+  Por que HTML e não o gerador de PDF do sistema: o @react-pdf/renderer existe
+  para reproduzir formulário aprovado (FOR 004 / FOR 005), não material de
+  treinamento. Um HTML com CSS de impressão dá resultado melhor, é editável por
+  qualquer pessoa e não acrescenta dependência nem rota à aplicação.
+
+  Sem cor de fundo em bloco nenhum, de propósito: gasta toner e não sobrevive à
+  fotocópia em preto e branco, que é como estes guias vão circular.
+-->
+<style>
+  @page { size: A4; margin: 18mm; }
+
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 9.5pt;
+    line-height: 1.35;
+    color: #000;
+    background: #fff;
+    margin: 0 auto;
+    max-width: 174mm;   /* A4 menos as margens — a tela imita a folha */
+    padding: 12mm 6mm;
+  }
+
+  .guia { page-break-after: always; break-after: page; }
+  .guia:last-child { page-break-after: auto; break-after: auto; }
+
+  h1 {
+    font-size: 15pt;
+    margin: 0 0 1mm;
+    border-bottom: 1.5pt solid #000;
+    padding-bottom: 1.5mm;
+  }
+  h2 {
+    font-size: 10.5pt;
+    margin: 4mm 0 1.5mm;
+    text-transform: uppercase;
+    letter-spacing: 0.4pt;
+    border-bottom: 0.5pt solid #000;
+    padding-bottom: 0.5mm;
+  }
+  h3 { font-size: 9.5pt; margin: 2.5mm 0 1mm; }
+
+  .paraquem {
+    font-size: 9pt;
+    margin: 0 0 1mm;
+  }
+  .url {
+    font-family: "Courier New", monospace;
+    font-size: 9.5pt;
+    font-weight: bold;
+  }
+
+  p { margin: 0 0 1.5mm; }
+  ol, ul { margin: 0 0 1.5mm; padding-left: 5mm; }
+  li { margin-bottom: 0.6mm; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0 0 2mm;
+    font-size: 8.5pt;
+  }
+  th, td {
+    border: 0.5pt solid #000;
+    padding: 0.8mm 1.4mm;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { font-weight: bold; }
+
+  /* Avisos: moldura, nunca preenchimento — sobrevive ao preto e branco. */
+  .aviso {
+    border: 1.2pt solid #000;
+    padding: 1.8mm 2.2mm;
+    margin: 2mm 0;
+  }
+  .aviso p:last-child { margin-bottom: 0; }
+  .aviso strong { text-transform: uppercase; }
+
+  .rodape {
+    margin-top: 3mm;
+    border-top: 1pt solid #000;
+    padding-top: 1.5mm;
+    font-size: 8.5pt;
+  }
+  .rodape strong { font-size: 9.5pt; }
+
+  .nota { font-style: italic; }
+
+  @media screen {
+    body { padding: 10mm; }
+    .guia {
+      border-bottom: 1px dashed #999;
+      padding-bottom: 8mm;
+      margin-bottom: 8mm;
+    }
+    .guia:last-child { border-bottom: 0; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ══════════════════ 1 — EMITENTE ══════════════════ -->
+<section class="guia">
+  <h1>Como abrir uma RNC</h1>
+  <p class="paraquem"><strong>Para quem:</strong> qualquer pessoa que encontra uma não conformidade &nbsp;·&nbsp;
+  <strong>Sistema:</strong> <span class="url">http://&lt;ip-do-servidor&gt;:8091</span></p>
+
+  <h2>Antes da primeira vez</h2>
+  <ol>
+    <li>Abra o endereço acima no navegador (funciona no celular também).</li>
+    <li>Entre com o <strong>usuário</strong> e a <strong>senha temporária</strong> que a Qualidade te passou.</li>
+    <li>O sistema <strong>vai pedir</strong> para você criar uma senha sua. É obrigatório.</li>
+  </ol>
+  <p class="nota">Não existe “esqueci minha senha” por e-mail. Se travar, é com o RGQ.</p>
+
+  <h2>Abrir uma RNC</h2>
+  <ol>
+    <li>Clique em <strong>Nova RNC</strong>.</li>
+    <li><strong>Data do ocorrido</strong> — quando aconteceu. Não pode ser futura nem depois de hoje.</li>
+    <li><strong>Tipo de não conformidade</strong> — marque quantos se aplicarem: produto/serviço ·
+        provedores externos · reclamação de clientes · falha em processos internos.</li>
+    <li>Marcando <strong>provedores externos</strong> ou <strong>reclamação de clientes</strong>, aparece o
+        campo <strong>qual cliente ou fornecedor</strong>. Preencha.</li>
+    <li><strong>Descrição</strong> — o campo mais importante. Escreva como contaria para alguém que não
+        estava lá: <strong>o que</strong>, <strong>onde</strong>, <strong>quando</strong> e
+        <strong>quanto</strong> (peça, lote, quantidade, nº da nota). Sem opinião sobre culpa — isso é o
+        que a tratativa vai investigar.</li>
+    <li><strong>Assinar e enviar</strong>, confirmando com a <strong>sua senha</strong>.</li>
+  </ol>
+  <p>O sistema dá um número (<strong>0001/2026</strong>) e a Qualidade recebe. Número, data de abertura,
+  seu nome e seu setor são preenchidos <strong>automaticamente</strong>.</p>
+
+  <h2>O que você não consegue fazer, e por quê</h2>
+  <table>
+    <tr><th style="width:38%">Não dá para…</th><th>Por quê</th></tr>
+    <tr><td>Editar a RNC depois de assinar</td><td><strong>A assinatura é o documento.</strong> Poder mudar depois faria a assinatura não valer nada. Errou? Chame o RGQ: só o RGQ corrige, com justificativa, e o antes/depois fica registrado.</td></tr>
+    <tr><td>Apagar uma RNC</td><td>RNC não é excluída, nunca. O máximo é a Qualidade <strong>cancelar</strong> com justificativa.</td></tr>
+    <tr><td>Preencher a tratativa</td><td>É de quem foi designado.</td></tr>
+    <tr><td>Ver RNC de outros setores</td><td>Você vê as suas — as que abriu e as que é responsável. É regra de sigilo, não falta de permissão.</td></tr>
+  </table>
+
+  <h2>Dicas que economizam retrabalho</h2>
+  <ul>
+    <li><strong>Uma não conformidade por RNC.</strong> Dois problemas = duas RNC.</li>
+    <li><strong>Confira antes de assinar.</strong> Depois, corrigir depende da Qualidade.</li>
+    <li><strong>Não abra a mesma RNC duas vezes.</strong> Duplicata é cancelada e queima um número da série.</li>
+    <li>O <strong>sino de pendências</strong> no topo mostra o que está esperando por você.</li>
+  </ul>
+
+  <p class="rodape">Quem chamar: <strong>o RGQ — Responsável pela Gestão da Qualidade</strong><br>
+  Senha travada ou perdida · usuário novo · corrigir RNC já assinada · dúvida se o caso é RNC.</p>
+</section>
+
+<!-- ══════════════════ 2 — RESPONSÁVEL DA TRATATIVA (RNC) ══════════════════ -->
+<section class="guia">
+  <h1>Como tratar uma RNC</h1>
+  <p class="paraquem"><strong>Para quem:</strong> quem foi designado pela Qualidade para resolver uma não conformidade &nbsp;·&nbsp;
+  <strong>Sistema:</strong> <span class="url">http://&lt;ip-do-servidor&gt;:8091</span></p>
+
+  <h2>Como você descobre que tem RNC para tratar</h2>
+  <p>O <strong>sino de pendências</strong>, no topo da tela, mostra um número. Clique nele: as RNC que
+  esperam por você aparecem ali, e o link leva direto para a tela de preenchimento. O sino é a sua lista
+  de tarefas — zerado significa que nada está esperando você.</p>
+
+  <h2>Tratar</h2>
+  <ol>
+    <li>Abra a pendência (ou a RNC pela lista).</li>
+    <li><strong>Leia a seção do emitente</strong>, no topo, em cinza. Se estiver confuso, fale com quem
+        abriu <strong>antes</strong> de preencher.</li>
+    <li>Clique em <strong>Preencher tratativa</strong>.</li>
+    <li><strong>Disposição</strong> — marque o que foi feito, pode ser mais de uma: correção · devolução
+        ao fornecedor · retorno/suspensão de serviços · informação ao cliente ·
+        <strong>Outro</strong> (abre um campo para descrever).</li>
+    <li><strong>Descrição da disposição</strong> — o que foi feito, na prática: quem executou, o que
+        mudou, por que isso resolve. É o que a Qualidade vai ler para decidir se foi eficaz.</li>
+    <li><strong>Data da resolução</strong> — quando ficou resolvido.</li>
+    <li><strong>Assinar e enviar</strong>, confirmando com a <strong>sua senha</strong>.</li>
+  </ol>
+
+  <h2>Como escrever a descrição</h2>
+  <table>
+    <tr><th style="width:62%">Escreva</th><th>Em vez de</th></tr>
+    <tr><td>“Lote 4471 reinspecionado peça a peça; 3 unidades fora da tolerância separadas e devolvidas ao fornecedor Alfa em 22/07.”</td><td>“Resolvido.”</td></tr>
+    <tr><td>“Ajustado o gabarito da prensa 2 e refeito o setup; primeira peça aprovada pela inspeção.”</td><td>“Foi corrigido o processo.”</td></tr>
+  </table>
+  <p>Descrição vaga volta como “solução não adequada”, e o trabalho é refeito.</p>
+
+  <h2>O que você não consegue fazer, e por quê</h2>
+  <table>
+    <tr><th style="width:38%">Não dá para…</th><th>Por quê</th></tr>
+    <tr><td>Editar depois de assinar</td><td><strong>A assinatura é o documento.</strong> Errou? Só o RGQ corrige, com justificativa registrada.</td></tr>
+    <tr><td>Dizer se a solução foi eficaz</td><td>Verificação de eficácia é só da Qualidade. Quem executa não verifica a si mesmo.</td></tr>
+    <tr><td>Encerrar a RNC</td><td>Quem encerra é a Qualidade.</td></tr>
+    <tr><td>Passar a RNC para outra pessoa</td><td>Quem redesigna é a Qualidade. Se não é com você, avise o RGQ.</td></tr>
+    <tr><td>Tratar RNC que não foi designada a você</td><td>Só o designado preenche — o sistema barra, não só esconde o botão.</td></tr>
+  </table>
+
+  <h2>Se a solução for reprovada, e prazo</h2>
+  <p>A Qualidade pode concluir que <strong>não foi eficaz</strong>: a RNC encerra como ineficaz e costuma
+  gerar um <strong>RAC</strong>, que vai atrás da causa raiz em vez do sintoma. Não é punição — é o sinal
+  de que o problema é do processo, não da peça.</p>
+  <p>Não há prazo automático nem alerta por e-mail. O controle é o sino e a coluna
+  <strong>“Parado há”</strong>: RNC parada há muito tempo aparece no topo da lista de todo mundo,
+  inclusive da Qualidade.</p>
+
+  <p class="rodape">Quem chamar: <strong>o RGQ — Responsável pela Gestão da Qualidade</strong><br>
+  Senha travada · RNC designada a você por engano · corrigir tratativa já assinada · qual disposição marcar.</p>
+</section>
+
+<!-- ══════════════════ 3 — RESPONSÁVEL PELO PROCESSO (RAC) ══════════════════ -->
+<section class="guia">
+  <h1>Como tratar um RAC (ação corretiva)</h1>
+  <p class="paraquem"><strong>Para quem:</strong> quem a Qualidade designou como responsável pelo processo de um RAC &nbsp;·&nbsp;
+  <strong>Sistema:</strong> <span class="url">http://&lt;ip-do-servidor&gt;:8091</span></p>
+
+  <table>
+    <tr><th style="width:50%">RNC</th><th>RAC</th></tr>
+    <tr><td>Trata <strong>o problema</strong> que apareceu.<br>“A peça saiu fora da medida — separei e devolvi.”</td>
+        <td>Trata <strong>a causa</strong> do problema.<br>“Por que o processo deixou sair fora da medida, e o que muda para não repetir.”</td></tr>
+  </table>
+  <p>Você recebeu um RAC porque o problema é do <strong>seu processo</strong>. O sino de pendências avisa.</p>
+
+  <div class="aviso">
+    <p><strong>Antes de tudo: no RAC, assinatura não volta.</strong></p>
+    <p>No RNC existe correção pós-assinatura pela Qualidade. No RAC, <strong>não existe</strong> — nem o
+    RGQ conserta. Erro de digitação em RAC assinado é permanente, e a única saída é cancelar com
+    justificativa e abrir outro, queimando um número da série. <strong>Confira tudo antes de assinar.</strong></p>
+  </div>
+
+  <h2>Tratar</h2>
+  <h3>1. Ação imediata (campo 3)</h3>
+  <p>O que foi feito <strong>na hora</strong> para conter. Uma ou mais ações, cada uma com descrição,
+  <strong>responsável</strong> e <strong>prazo</strong>. Cada responsável recebe a tarefa no sino dele e é
+  ele quem marca como concluída.</p>
+
+  <h3>2. Análise da ação imediata (campo 4) — a pergunta que decide o resto</h3>
+  <table>
+    <tr><th style="width:30%">A ação imediata foi eficaz?</th><th>O que acontece</th></tr>
+    <tr><td><strong>Sim</strong> — a contenção resolveu</td><td>Causa raiz e ações corretivas <strong>não aparecem</strong>; segue para os desdobramentos.</td></tr>
+    <tr><td><strong>Não</strong> — persiste ou volta</td><td>Causa raiz e ações corretivas <strong>passam a ser obrigatórias</strong>.</td></tr>
+  </table>
+  <p>Responda com honestidade. “Sim” só porque é mais rápido fecha o RAC sem tocar na causa — e o
+  problema volta, agora com um RAC encerrado dizendo que estava resolvido.</p>
+
+  <h3>3. Causa raiz (campo 5) — só na trilha “Não”</h3>
+  <p><strong>Por que</strong> aconteceu, não o que aconteceu. Pergunte “por quê” até chegar em algo que
+  você consiga mudar: método, ferramenta, treinamento, especificação, manutenção.</p>
+  <ul>
+    <li>Não: “Falha do operador.”</li>
+    <li>Sim: “O gabarito não tem batente, então a posição da peça depende do olho do operador; em troca de
+        turno, a variação passa a tolerância.”</li>
+  </ul>
+
+  <h3>4. Ações corretivas (campo 6) — só na trilha “Não”</h3>
+  <p>O plano que <strong>elimina</strong> a causa raiz: descrição, responsável, <strong>setor</strong> e prazo por linha.</p>
+
+  <h3>5. Desdobramentos (7, 8 e 9) — três Sim/Não que todo RAC responde</h3>
+  <table>
+    <tr><th style="width:8%">#</th><th style="width:46%">Pergunta</th><th>Se “Sim”</th></tr>
+    <tr><td>7</td><td>Atualizar Riscos e Oportunidades do processo?</td><td>Atualize o registro de riscos <strong>fora do sistema</strong>.</td></tr>
+    <tr><td>8</td><td>Pode ocorrer em outros processos ou serviços?</td><td>Abre um campo: descreva <strong>onde mais</strong>.</td></tr>
+    <tr><td>9</td><td>Precisa de mudança no Sistema de Gestão?</td><td>Abra um <strong>PGM fora do sistema</strong>.</td></tr>
+  </table>
+
+  <h3>6. Assinar</h3>
+  <p>Releia tudo — <strong>no RAC não volta</strong>. Confirme com a sua senha; o RAC vai para a Qualidade.</p>
+
+  <h2>O que você não consegue fazer, e por quê</h2>
+  <table>
+    <tr><th style="width:38%">Não dá para…</th><th>Por quê</th></tr>
+    <tr><td>Editar depois de assinar</td><td>No RAC não há correção pós-assinatura. Nem pela Qualidade.</td></tr>
+    <tr><td>Dizer se o RAC foi eficaz</td><td>Verificação e encerramento são só da Qualidade (campo 10).</td></tr>
+    <tr><td>Marcar concluída a ação de outro</td><td>Cada responsável marca a própria ação.</td></tr>
+    <tr><td>Passar o RAC para outra pessoa</td><td><strong>Não existe troca de responsável pelo processo no RAC.</strong> Vai sair de férias ou se afastar? Avise o RGQ <strong>antes</strong>.</td></tr>
+    <tr><td>Abrir um RAC</td><td>Quem abre é a Qualidade.</td></tr>
+  </table>
+
+  <p class="rodape">Quem chamar: <strong>o RGQ — Responsável pela Gestão da Qualidade</strong><br>
+  Senha travada · RAC designado por engano · <strong>férias, afastamento ou saída com RAC em aberto</strong> · erro em RAC já assinado · dúvida sobre causa raiz.</p>
+</section>
+
+<!-- ══════════════════ 4 — RESPONSÁVEL POR UMA AÇÃO (RAC) ══════════════════ -->
+<section class="guia">
+  <h1>Como concluir uma ação do plano (RAC)</h1>
+  <p class="paraquem"><strong>Para quem:</strong> quem foi apontado como responsável por uma ação dentro de um RAC &nbsp;·&nbsp;
+  <strong>Sistema:</strong> <span class="url">http://&lt;ip-do-servidor&gt;:8091</span></p>
+
+  <h2>O que é seu</h2>
+  <p>Alguém montou um plano de ação num RAC e colocou o <strong>seu nome</strong> em uma linha. Você é
+  responsável por <strong>aquela linha</strong> — não pelo RAC inteiro. É o menor papel do sistema e o
+  mais direto: fazer o que a linha pede, e marcar como concluída.</p>
+
+  <h2>Passo a passo</h2>
+  <ol>
+    <li>Abra o endereço acima e entre com o seu usuário. <span class="nota">(Na primeira vez o sistema
+        pede para criar uma senha sua.)</span></li>
+    <li>Clique no <strong>sino de pendências</strong>, no topo. O número mostra quantas coisas esperam por você.</li>
+    <li>Sua ação aparece com o <strong>RAC</strong> a que pertence e o <strong>prazo</strong>.</li>
+    <li>Clique nela para abrir o RAC: você vê o problema, o contexto e o plano inteiro — inclusive as
+        ações das outras pessoas.</li>
+    <li><strong>Faça o que a ação pede.</strong> No sistema não há nada a fazer nesta etapa.</li>
+    <li>Feito? Clique em <strong>Concluir ação</strong> na sua linha.</li>
+  </ol>
+  <p>O sistema grava <strong>quem</strong> concluiu e <strong>quando</strong>. Esse carimbo aparece no
+  plano e sai no PDF do RAC.</p>
+
+  <h2>Dois tipos de ação, mesma mecânica</h2>
+  <table>
+    <tr><th style="width:22%">Tipo</th><th>O que é</th></tr>
+    <tr><td><strong>Imediata</strong></td><td>Contenção — parar o problema agora: separar lote, avisar cliente, bloquear estoque.</td></tr>
+    <tr><td><strong>Corretiva</strong></td><td>Eliminar a causa — mudar o método, a ferramenta, o treinamento, a especificação.</td></tr>
+  </table>
+  <p>Para você, a diferença é só o prazo e a natureza do trabalho. O botão é o mesmo.</p>
+
+  <h2>O que você não consegue fazer, e por quê</h2>
+  <table>
+    <tr><th style="width:38%">Não dá para…</th><th>Por quê</th></tr>
+    <tr><td>Desmarcar uma ação concluída</td><td>A conclusão é um <strong>carimbo com o seu nome e a hora</strong>; desfazer apagaria registro. Marcou por engano? Avise o RGQ na hora.</td></tr>
+    <tr><td>Marcar a ação de outra pessoa</td><td>Cada um responde pela própria ação — é o que faz o carimbo valer.</td></tr>
+    <tr><td>Mudar descrição, prazo ou responsável</td><td>Quem monta o plano é o responsável pelo processo. Prazo impossível? Fale com ele <strong>antes</strong> do prazo.</td></tr>
+    <tr><td>Assinar o RAC</td><td>Quem assina o tratamento é o responsável pelo processo; a verificação é da Qualidade.</td></tr>
+    <tr><td>Ver RAC em que você não tem ação</td><td>Você enxerga os RAC em que é responsável por alguma ação. É regra de sigilo.</td></tr>
+  </table>
+
+  <h2>Se o prazo vai estourar</h2>
+  <p><strong>Avise antes.</strong> Quem precisa saber é o <strong>responsável pelo processo</strong>
+  daquele RAC — o nome está no topo, na seção de identificação. O sistema não manda e-mail nem cobra
+  ninguém: quem acompanha é ele e a Qualidade, pela coluna <strong>“Parado há”</strong> e pelo plano no
+  detalhe. Uma ação sem conclusão trava o encerramento do RAC inteiro.</p>
+
+  <p class="rodape">Quem chamar: <strong>o RGQ — Responsável pela Gestão da Qualidade</strong><br>
+  Senha travada · ação concluída por engano · ação que não é sua. Para <strong>prazo ou escopo</strong>: o responsável pelo processo do RAC.</p>
+</section>
+
+<!-- ══════════════════ 5 — RGQ ══════════════════ -->
+<section class="guia">
+  <h1>Guia do RGQ — Gestão da Qualidade</h1>
+  <p class="paraquem"><strong>Para quem:</strong> Responsável pela Gestão da Qualidade &nbsp;·&nbsp;
+  <strong>Sistema:</strong> <span class="url">http://&lt;ip-do-servidor&gt;:8091</span></p>
+  <p>Você é o único perfil que enxerga <strong>tudo</strong> e o único que encerra documento.</p>
+
+  <h2>No fluxo do RNC</h2>
+  <table>
+    <tr><th style="width:26%">Etapa</th><th>O que você faz</th></tr>
+    <tr><td>Designar</td><td>RNC aberta → escolher o responsável pela tratativa (setor ajustável). Entra no sino dele.</td></tr>
+    <tr><td>Redesignar</td><td>Trocar o responsável durante a tratativa. Sai do sino de um, entra no do outro, e fica registrado.</td></tr>
+    <tr><td>Verificar eficácia</td><td>Data da reinspeção · <strong>solução adequada Sim/Não</strong> · observações · assinar.</td></tr>
+    <tr><td>Encerrar</td><td><em>Sim</em> → encerrada eficaz. <em>Não</em> → encerrada ineficaz, e o <strong>nº do RAC é obrigatório</strong>; o sistema oferece abrir o RAC já vinculado.</td></tr>
+    <tr><td>Cancelar</td><td>Justificativa obrigatória. Não funciona em RNC já encerrada.</td></tr>
+    <tr><td>Corrigir após assinatura</td><td>Só você, com justificativa. Antes/depois no histórico e campo marcado na tela.</td></tr>
+  </table>
+
+  <h2>No fluxo do RAC</h2>
+  <table>
+    <tr><th style="width:26%">Etapa</th><th>O que você faz</th></tr>
+    <tr><td>Abrir RAC</td><td>Direto, ou a partir de um RNC encerrado ineficaz (nasce vinculado e pré-preenchido).</td></tr>
+    <tr><td>Designar responsável pelo processo</td><td>Na abertura.</td></tr>
+    <tr><td>Verificar (campo 10)</td><td>Implementada Sim/Não · Eficaz Sim/Não · observações · assinar.</td></tr>
+    <tr><td>Encerrar</td><td><em>Eficaz Sim</em> → encerrado eficaz. <em>Não</em> → encerrado ineficaz + <strong>Nova Ação</strong>: um RAC novo, encadeado, com o número em destaque.</td></tr>
+    <tr><td>Cancelar</td><td>Justificativa obrigatória. Não funciona em RAC encerrado.</td></tr>
+  </table>
+
+  <div class="aviso">
+    <p><strong>Duas coisas que o RAC não faz (e o RNC faz)</strong></p>
+    <p><strong>1. Responsável de RAC não se troca.</strong> Não existe o equivalente à redesignação. Se a
+    pessoa sai de férias, se afasta ou é desligada com RAC em aberto, a única saída é
+    <strong>cancelar com justificativa e abrir outro</strong> — o que queima um número da série. Antes de
+    designar, confirme que a pessoa fica até o fim; e peça que avisem você antes de sair de férias com RAC
+    aberto.</p>
+    <p><strong>2. No RAC, assinatura não volta.</strong> Não há correção pós-assinatura, nem para você.
+    Erro em RAC assinado é permanente; a saída é cancelar e abrir outro. <strong>No RNC a correção existe
+    e é sua</strong> — não confunda os dois.</p>
+  </div>
+
+  <h2>Cadastros</h2>
+  <p><strong>Setores</strong> — listar, criar, renomear, inativar. Setor <strong>não se apaga</strong>: o
+  histórico dos documentos depende dele. Ao inativar um setor com usuários ativos ou RNC em aberto, o
+  sistema <strong>avisa com a contagem e pede confirmação</strong> — avisa, não bloqueia. O setor inativo
+  sai das seleções e permanece nos documentos antigos.</p>
+  <p><strong>Usuários</strong> — listar, criar, editar, inativar, resetar senha.</p>
+  <table>
+    <tr><th style="width:26%">Perfil</th><th>Enxerga</th></tr>
+    <tr><td>Comum</td><td>Só o que é dele — emitiu, é responsável da tratativa, do processo ou de uma ação.</td></tr>
+    <tr><td>Líder de setor</td><td>O acima, mais tudo do setor dele.</td></tr>
+    <tr><td>RGQ</td><td>Tudo.</td></tr>
+  </table>
+  <ul>
+    <li>Usuário não se apaga, se inativa.</li>
+    <li><strong>Reset de senha</strong> gera uma temporária, mostrada <strong>uma vez só</strong> — anote
+        antes de fechar. A pessoa é obrigada a trocá-la no primeiro acesso.</li>
+    <li>O sistema <strong>bloqueia</strong> inativar ou rebaixar o <strong>último RGQ ativo</strong>.</li>
+  </ul>
+
+  <div class="aviso">
+    <p><strong>Crie um segundo RGQ</strong></p>
+    <p>Com um único RGQ, perder essa senha trava a administração inteira: não há recuperação por e-mail, e
+    quem reseta a senha dos outros é você. Leva dois minutos na tela de usuários — pode ser conta de
+    reserva, com a senha em envelope. Vale fazer no dia do go-live.</p>
+  </div>
+
+  <h2>Rotina, e o que ninguém consegue fazer</h2>
+  <table>
+    <tr><th style="width:22%">Quando</th><th>O quê</th></tr>
+    <tr><td>Diário</td><td>O <strong>sino de pendências</strong> e a coluna <strong>“Parado há”</strong> — o topo é o que está parado há mais tempo.</td></tr>
+    <tr><td>Semanal</td><td>O “Resultado da última execução” do vigia de backup, no Agendador de Tarefas do servidor.</td></tr>
+    <tr><td>Semestral</td><td><strong>Ensaio de restauração</strong> do backup (<em>docs/operacao-backup.md</em>, Parte 4).</td></tr>
+  </table>
+  <table>
+    <tr><th style="width:34%">Não existe</th><th>Por quê</th></tr>
+    <tr><td>Apagar RNC ou RAC</td><td>O máximo é cancelar com justificativa (requisito de escopo).</td></tr>
+    <tr><td>Editar ou apagar o log de auditoria</td><td>O banco tem gatilhos que recusam alteração e exclusão — é a garantia que o auditor verifica sem ler código.</td></tr>
+    <tr><td>Autocadastro e recuperação por e-mail</td><td>Todo usuário é criado por você; reset é sempre pela sua mão.</td></tr>
+  </table>
+
+  <p class="rodape"><strong>Documentos de apoio:</strong> subir/reconfigurar → <em>docs/runbook-implantacao.md</em> ·
+  backup e restauração → <em>docs/operacao-backup.md</em> · validar ponta a ponta → <em>docs/roteiro-homologacao.md</em> ·
+  PDF aprovados → <em>docs/conferencia-for-004.md</em> e <em>docs/conferencia-for-005.md</em> ·
+  treinar alguém → <em>docs/treinamento/</em>.</p>
+</section>
+
+</body>
+</html>

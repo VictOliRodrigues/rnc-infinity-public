@@ -1,0 +1,176 @@
+# syntax=docker/dockerfile:1
+#
+# Imagem da aplicação @rnc/web (Next.js App Router, monorepo pnpm).
+# Multi-stage: deps → builder → runner. O runner roda o build `standalone`
+# do Next e aplica as migrations no boot (ver docker/entrypoint.web.sh).
+#
+# Fuso: vem do `TZ` injetado pelo compose e RESOLVE porque esta imagem instala
+# `tzdata` (ver estágio `base`) — sem o banco de fusos, o Alpine não conhece
+# `America/Sao_Paulo` e cai em UTC calado, deixando o log do contêiner 3h fora.
+# Locale pt-BR NÃO depende do locale do SO: `lib/format.ts` passa `locale` e
+# `timeZone` explícitos ao `Intl`, então a UI formata igual em qualquer imagem.
+
+# ─────────────────────────── base ───────────────────────────
+# Node 20 (mesmo range do engines do monorepo) + pnpm via corepack.
+# `openssl` é exigido pelos engines do Prisma no Alpine (musl).
+# `tzdata` traz /usr/share/zoneinfo — sem ele o `TZ` do compose não tem efeito
+# (A5). Está no `base`, do qual os outros estágios derivam: uma linha corrige
+# todos, inclusive o `seeder`, que grava datas de carga inicial.
+#
+# ⚠️ SUPPLY CHAIN (T10.5 · Fase F-1) — a base é FIXADA POR DIGEST, não só pela
+# tag `20-alpine`, que é móvel (`docker pull` amanhã pode trazer outra imagem).
+# O digest abaixo é o do ÍNDICE MULTI-ARCH (manifest list) de `node:20-alpine`,
+# obtido no Docker Hub no go-live (2026-07-27). Por ser o digest do índice, e não
+# de uma arquitetura específica, resolve corretamente em qualquer host (VPS x86_64
+# ou ARM). Para reobter/rotacionar, no host com Docker:
+#   docker buildx imagetools inspect node:20-alpine --format '{{.Manifest.Digest}}'
+# Ver docs/deploy-coolify.md, passo "Fixar a base por digest".
+FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS base
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN corepack enable && apk add --no-cache openssl tzdata
+WORKDIR /app
+
+# ─────────────────────────── deps ───────────────────────────
+# Instala as dependências do workspace a partir do lockfile (cacheável:
+# só invalida quando algum package.json, o lockfile ou o schema muda).
+#
+# O schema entra ANTES do install porque o `postinstall` de @rnc/db roda
+# `prisma generate` — sem ele o install falharia por não achar o schema.
+FROM base AS deps
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY apps/web/package.json ./apps/web/package.json
+COPY packages/core/package.json ./packages/core/package.json
+COPY packages/db/package.json ./packages/db/package.json
+COPY packages/db/prisma ./packages/db/prisma
+RUN pnpm install --frozen-lockfile
+
+# ────────────────────────── builder ─────────────────────────
+# Copia deps + código, gera o client do Prisma e faz o build standalone.
+FROM base AS builder
+ENV NEXT_TELEMETRY_DISABLED=1
+# Variáveis lidas em BUILD-TIME e INLINADAS no bundle: o next.config.mjs
+# (serverActions.allowedOrigins) e o middleware Edge (CSP_ENFORCE /
+# CSP_UPGRADE_INSECURE, via `lib/csp.ts` — leitura ESTÁTICA de process.env, que o
+# Next inlina no bundle do Edge). Por isso NÃO adianta setá-las só em runtime: elas
+# precisam existir AQUI, no build. No Coolify, marque-as como "Build Variable" para
+# que cheguem como `--build-arg` (casando com estes ARG). Os defaults vazios
+# preservam o perfil LAN (CSP Report-Only, sem upgrade, origens vazias) quando não
+# passadas. Ver docs/coolify-configuracao.md.
+ARG ALLOWED_ORIGINS=""
+ARG CSP_ENFORCE=""
+ARG CSP_UPGRADE_INSECURE=""
+ENV ALLOWED_ORIGINS=$ALLOWED_ORIGINS
+ENV CSP_ENFORCE=$CSP_ENFORCE
+ENV CSP_UPGRADE_INSECURE=$CSP_UPGRADE_INSECURE
+# Chave de criptografia das server actions. FIXÁ-LA é o que torna os IDs (hashes)
+# das actions ESTÁVEIS entre builds e entre réplicas. Sem ela, o Next gera uma
+# chave nova a cada build e os IDs mudam a cada deploy — aí qualquer aba aberta
+# durante um deploy (ou um POST que caia numa réplica de build diferente) estoura
+# "Failed to find Server Action". Precisa existir no BUILD (aqui) e no RUNTIME com
+# o MESMO valor — no Coolify, setar como Build Variable E como variável de runtime.
+# É SEGREDO: gere com `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+ARG NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=""
+ENV NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=$NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/apps/web/node_modules ./apps/web/node_modules
+COPY --from=deps /app/packages/core/node_modules ./packages/core/node_modules
+COPY --from=deps /app/packages/db/node_modules ./packages/db/node_modules
+COPY . .
+# Client do Prisma gerado contra o schema (engine musl do Alpine).
+RUN pnpm --filter @rnc/db exec prisma generate
+# Build do Next → apps/web/.next/standalone (raiz de tracing = raiz do monorepo).
+RUN pnpm --filter @rnc/web build
+# Garante que apps/web/public exista para o COPY do runner, mesmo sem assets
+# estáticos: o standalone do Next não emite essa pasta, e uma pasta versionada
+# só com .gitkeep pode não sobreviver ao checkout. Criá-la aqui torna o COPY
+# à prova de falha ("/app/apps/web/public": not found).
+RUN mkdir -p apps/web/public
+
+# ────────────────────────── seeder ──────────────────────────
+# Carga inicial (primeiro RGQ + setor da Qualidade) RODANDO DENTRO DO DOCKER — B2.
+#
+# Por que este estágio existe: o único caminho de criação de conta é o seed (não
+# há autocadastro, §2), e o `runner` NÃO consegue rodá-lo — o `standalone` do
+# Next não carrega o `tsx` (devDependency nunca traçada, porque `prisma/seed.ts`
+# não é importado pela app) nem o código-fonte de `packages/db/src`, que o seed
+# importa. Sem este estágio, o servidor sobe, aplica as migrations e fica com a
+# tela de login inacessível para todo mundo, porque semear exigiria Node 20 +
+# pnpm instalados no servidor — que num Windows com só o Docker Desktop não
+# existem.
+#
+# ⚠️ POSIÇÃO NO ARQUIVO: este estágio fica ENTRE `builder` e `runner`, NUNCA por
+# último. Em multi-stage sem `target`, o Docker constrói o ÚLTIMO estágio, e o
+# serviço `web` do compose não passa `target` — pôr o `seeder` no fim faria a
+# aplicação virar o seeder. Quem o alcança é o serviço `seed`, que declara
+# `target: seeder` e roda sob `profiles: ["seed"]` (uma vez, no cutover).
+FROM base AS seeder
+ENV NODE_ENV=production
+
+# Manifests do workspace primeiro (o pnpm precisa deles para resolver os links).
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+
+# FONTE ANTES DOS node_modules: no layout do pnpm, `packages/*/node_modules` é
+# uma árvore de symlinks para o store da raiz. Copiar a fonte por cima
+# sobrescreveria esses links e o `tsx` não resolveria mais `@prisma/client`.
+COPY packages/core ./packages/core
+COPY packages/db ./packages/db
+
+# Dependências já instaladas no `deps` (inclui `tsx` e o CLI do Prisma locais).
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/packages/core/node_modules ./packages/core/node_modules
+COPY --from=deps /app/packages/db/node_modules ./packages/db/node_modules
+
+# Client do Prisma contra o schema (engine musl do Alpine).
+RUN pnpm --filter @rnc/db exec prisma generate
+
+WORKDIR /app/packages/db
+# `prisma db seed` (que dispara o `tsx prisma/seed.ts` declarado no
+# package.json), e NÃO o script `db:seed` do repo: aquele envolve o comando num
+# `dotenv -e ../../.env`, e em produção o `.env` não entra na imagem (está no
+# .dockerignore). As variáveis chegam pelo ambiente do compose.
+CMD ["pnpm", "exec", "prisma", "db", "seed"]
+
+# ────────────────────────── runner ──────────────────────────
+# Imagem final enxuta: só o servidor standalone + assets + Prisma para migrar.
+# ÚLTIMO ESTÁGIO DO ARQUIVO — é o que o build sem `target` produz. Não mova.
+FROM base AS runner
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+
+# CLI do Prisma para `migrate deploy` no boot (mesma major do @prisma/client).
+RUN npm install -g prisma@6
+
+# Usuário sem privilégios.
+RUN addgroup -g 1001 -S nodejs && adduser -S nextjs -u 1001
+
+# Servidor standalone (inclui node_modules traçado + packages internos) e assets.
+# Com outputFileTracingRoot na raiz do monorepo, o standalone espelha o layout:
+#   apps/web/server.js · node_modules · packages/*
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
+
+# Query Engine do Prisma (.so.node) — o file-tracing do standalone do Next NÃO
+# copia esse binário nativo, então o @prisma/client estoura em runtime com
+# "could not locate the Query Engine for runtime linux-musl-openssl-3.0.x".
+# Copiamos o `.prisma/client` GERADO (no builder, sob Alpine → engine musl certo)
+# para o MESMO caminho .pnpm que o Prisma procura primeiro (ver a stack do erro).
+# O caminho tem o hash do pnpm: se o lockfile mudar o hash, este COPY falha o
+# build de propósito — melhor quebrar aqui que servir sem engine.
+COPY --from=builder --chown=nextjs:nodejs \
+  /app/node_modules/.pnpm/@prisma+client@6.19.3_prisma@6.19.3_magicast@0.3.5_typescript@5.9.3__typescript@5.9.3/node_modules/.prisma/client \
+  ./node_modules/.pnpm/@prisma+client@6.19.3_prisma@6.19.3_magicast@0.3.5_typescript@5.9.3__typescript@5.9.3/node_modules/.prisma/client
+
+# Schema + migrations para o `prisma migrate deploy` do entrypoint.
+COPY --from=builder --chown=nextjs:nodejs /app/packages/db/prisma ./packages/db/prisma
+
+# Entrypoint: aplica migrations e sobe o servidor.
+COPY --chown=nextjs:nodejs docker/entrypoint.web.sh ./entrypoint.web.sh
+RUN chmod +x ./entrypoint.web.sh
+
+USER nextjs
+EXPOSE 3000
+ENTRYPOINT ["./entrypoint.web.sh"]

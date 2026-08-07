@@ -1,0 +1,221 @@
+# Docker Compose do Sistema de RNC (escopo §8) — go-live de RNC + RAC (E10).
+#
+# ⚠️ PERFIL LAN (Windows/Docker Desktop, HTTP simples, IP:porta). Este compose é o
+# do perfil de rede local da E10. Para a VPS pública (Coolify + Traefik + HTTPS), o
+# runbook e as variáveis de segurança (cookie Secure, CSP enforced, ALLOWED_ORIGINS)
+# estão em docs/deploy-coolify.md — o Coolify constrói a partir de docker/Dockerfile.web
+# e NÃO usa este compose nem o Caddy. Os dois perfis coexistem.
+#
+# Serviços: db (PostgreSQL 16), web (aplicação Next.js), proxy (Caddy),
+# seed (carga inicial, sob demanda) e backup (pg_dump diário).
+#
+# Suba a partir da RAIZ do repo, apontando o env do repositório:
+#   docker compose --env-file .env -f docker/compose.yml up -d --build
+#
+# As variáveis vêm do `.env` da raiz (ver `.env.example`). Os defaults `:-` são
+# conveniência de desenvolvimento; as marcadas com `:?` são OBRIGATÓRIAS e o
+# Compose recusa subir sem elas — é de propósito, e vale para tudo que, se
+# ficasse no default, subiria produção insegura ou gravando no lugar errado.
+
+name: rnc
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rnc}
+      # Sem default (A2): o antigo `:-rnc` publicava produção com a senha `rnc`.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: ${POSTGRES_DB:-rnc}
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - rnc_pgdata:/var/lib/postgresql/data
+    # 127.0.0.1 e não `5432:5432` (A2): publicado em todas as interfaces, o banco
+    # ficava alcançável por qualquer máquina do switch/Wi-Fi — inclusive para
+    # escrever na LogAuditoria, cuja imutabilidade é requisito de escopo (§9) e
+    # passaria a ser falsa na prática. Ligado só ao loopback, o acesso exige
+    # estar NO servidor. O seed e o backup falam com o `db` pela rede interna do
+    # Compose, que não passa por esta publicação.
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rnc} -d ${POSTGRES_DB:-rnc}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Dentro da rede do compose o banco é o host `db`, não localhost.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rnc}:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@db:5432/${POSTGRES_DB:-rnc}?schema=public
+      TZ: ${TZ:-America/Sao_Paulo}
+      NODE_ENV: production
+      SESSION_SECRET: ${SESSION_SECRET:?defina SESSION_SECRET no .env}
+      # T10.2 DECIDIU: HTTP simples em rede local, acesso por IP:porta. Fica
+      # `false`. Virar `true` só no dia em que houver HTTPS no proxy — antes
+      # disso o navegador descarta o cookie em silêncio e o login para de
+      # funcionar sem mensagem de erro (ver o fim do docker/Caddyfile).
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      RNC_SEQ_INICIAL: ${RNC_SEQ_INICIAL:-1}
+      # A1 — `RAC_SEQ_INICIAL` PRECISA estar aqui: quem a lê é `criarRac`
+      # (packages/db/src/rac.ts), a cada abertura de RAC, dentro deste
+      # contêiner. Sem esta linha ela nunca chegava, o `.env` não tinha efeito
+      # nenhum sobre a série do RAC em produção e o número saía certo apenas por
+      # coincidência (o default do parser é 1, e a decisão é 1). A falha era
+      # SILENCIOSA e o número, uma vez gravado, é imutável.
+      RAC_SEQ_INICIAL: ${RAC_SEQ_INICIAL:-1}
+      # As SEED_ADMIN_* NÃO ficam aqui (A7). O entrypoint do `web` não roda o
+      # seed — por decisão documentada, para não acoplar a criação da credencial
+      # de admin ao start do contêiner. Elas eram configuração morta que sugeria
+      # o contrário, e o default previsível deixava produção subir com a
+      # credencial mais sensível do sistema conhecida. Moraram para o serviço
+      # `seed`, abaixo, onde de fato são lidas.
+    expose:
+      - "3000"
+    # Sonda de saúde (A6): sem ela o `proxy` sobe antes de o Next estar servindo
+    # e devolve 502 durante a janela de migrations — que na primeira subida
+    # aplica a fila inteira.
+    #
+    # `node -e` e NÃO `curl`/`wget`: `curl` não está instalado na imagem, e o
+    # `node` é o binário que o próprio entrypoint executa, então existir é
+    # garantido. `/login` é a única rota que responde 200 sem sessão (o
+    # middleware devolve `next()` quando não há cookie; todo o resto vira 307).
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('node:http').get({host:'127.0.0.1',port:3000,path:'/login'},(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      # 90s porque o entrypoint aplica `prisma migrate deploy` ANTES de servir.
+      start_period: 90s
+
+  # ───────────────────────────── seed ─────────────────────────────
+  # Carga inicial do cutover (B2): cria o setor "Gestão da Qualidade" e o
+  # primeiro RGQ com senha temporária. Roda UMA VEZ, na virada, e sai.
+  #
+  #   docker compose --env-file .env -f docker/compose.yml --profile seed run --rm seed
+  #
+  # `profiles: ["seed"]` o mantém FORA do `up` normal: sem isso ele subiria a
+  # cada `up -d` e a cada reboot do servidor. É idempotente (`upsert`) e nunca
+  # reescreve a senha de um admin já existente, então reexecutar é seguro — mas
+  # rodar de propósito é diferente de rodar sozinho.
+  seed:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+      # O estágio dedicado do Dockerfile. Sem `target`, o Docker construiria o
+      # último estágio (o `runner`) e este serviço subiria a aplicação.
+      target: seeder
+    profiles: ["seed"]
+    # Tarefa de execução única: não é serviço de longa duração e não pode ser
+    # reiniciado sozinho pelo Docker.
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rnc}:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@db:5432/${POSTGRES_DB:-rnc}?schema=public
+      TZ: ${TZ:-America/Sao_Paulo}
+      # As duas séries: o seed as VALIDA no boot e aborta antes de existir
+      # qualquer documento se houver erro de digitação — um sequencial inválido
+      # descoberto na hora de abrir a primeira RNC seria descoberto tarde.
+      RNC_SEQ_INICIAL: ${RNC_SEQ_INICIAL:-1}
+      RAC_SEQ_INICIAL: ${RAC_SEQ_INICIAL:-1}
+      SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
+      # `:?` e não default, mesmo tratamento do SESSION_SECRET: o seed já recusa
+      # senha vazia, e aqui o Compose recusa antes ainda. Um default previsível
+      # nesta variável é a credencial de administrador do sistema inteiro.
+      SEED_ADMIN_SENHA_TEMPORARIA: ${SEED_ADMIN_SENHA_TEMPORARIA:?defina a senha temporária do admin no .env}
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+    # A porta 80 do host NÃO é disputada (A3): no Windows ela costuma estar
+    # reservada pelo http.sys (IIS/W3SVC, WinRM, Web Deploy), o bind falha e o
+    # contêiner entra em loop de restart. Como o acesso é por IP:porta de
+    # qualquer jeito, brigar pela 80 não traz ganho nenhum.
+    ports:
+      - "${APP_PORT:-8091}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - rnc_caddy_data:/data
+      - rnc_caddy_config:/config
+
+  # ──────────────────────────── backup ────────────────────────────
+  # `pg_dump` diário do banco inteiro — RNC, RAC, cadastros e LogAuditoria
+  # juntos (escopo §8 e §9). B3: sem isto, qualquer perda do volume
+  # `rnc_pgdata` apaga todos os documentos assinados e a trilha de auditoria
+  # imutável junto, sem cópia nenhuma.
+  backup:
+    # postgres:16-alpine — a MESMA major do serviço `db`. Não é preferência: o
+    # `pg_dump` recusa servidor de versão maior que a sua ("server version
+    # mismatch"), então subir esta imagem para 17 quebraria o backup no dia em
+    # que alguém a atualizasse sozinha.
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      # Variáveis da libpq: `pg_dump`, `pg_isready` e `psql` as leem sozinhos.
+      # É o que mantém a senha FORA da linha de comando (onde um `ps` dentro do
+      # contêiner a mostraria) e fora dos scripts versionados.
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-rnc}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      # PGDATABASE **NÃO** é definida, de propósito. O nome do banco chega como
+      # POSTGRES_DB e os scripts o passam explicitamente em cada comando. O
+      # ganho é no dia da restauração: um `pg_restore` digitado à mão sem `-d`
+      # não tem para onde escrever por engano — e o engano aqui é escrever por
+      # cima do banco de produção.
+      POSTGRES_DB: ${POSTGRES_DB:-rnc}
+      BACKUP_DIR: /backups
+      BACKUP_HORA: ${BACKUP_HORA:-01:00}
+      BACKUP_RETENCAO_DIAS: ${BACKUP_RETENCAO_DIAS:-30}
+      BACKUP_TAMANHO_MINIMO_BYTES: ${BACKUP_TAMANHO_MINIMO_BYTES:-20480}
+    volumes:
+      # Os scripts, somente leitura: o contêiner executa o backup, não o edita.
+      - ./backup:/backup:ro
+      # O dump vai para uma PASTA DO WINDOWS, não para um volume nomeado. O
+      # operador confere os arquivos pelo Explorer, sem comando nenhum — num
+      # servidor sem monitoramento, "dá pra olhar" é metade da confiabilidade. E
+      # é a pasta que a cópia para a rede vai ler no dia em que existir (D1),
+      # sem mudar nada aqui dentro.
+      # `:?` porque backup gravando no lugar errado é pior que backup que não
+      # sobe: sem a variável, o Compose recusa e o erro aparece na hora.
+      # Entre aspas, e a mensagem do `:?` SEM ": " (dois-pontos + espaço): num
+      # item de sequência, esse par faz o YAML ler a linha como mapa em vez de
+      # string, e o Compose recusa o arquivo.
+      - "${BACKUP_DIR_HOST:?defina BACKUP_DIR_HOST no .env, ex. C:/rnc/backups, e crie a pasta antes do primeiro up}:/backups"
+    # Substitui o entrypoint da imagem do Postgres (que tentaria INICIAR um
+    # banco). `sh <caminho>` e não o caminho direto: o bind mount é read-only e
+    # o bit de execução pode não sobreviver a um clone no Windows.
+    entrypoint: ["/bin/sh", "/backup/agendador.sh"]
+    # 30s (o padrão é 10s) para o SIGTERM ser atendido mesmo se chegar durante
+    # um `pg_dump` grande, em vez de o contêiner levar SIGKILL no meio da
+    # escrita e deixar um `.parcial` para trás.
+    stop_grace_period: 30s
+
+volumes:
+  rnc_pgdata:
+  rnc_caddy_data:
+  rnc_caddy_config:

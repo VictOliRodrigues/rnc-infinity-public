@@ -1,0 +1,3 @@
+Invoque o agente **`executar-plano`** passando o nome do plano: $ARGUMENTS
+
+O agente irá ler `.claude/plans/$ARGUMENTS.md`, reler os reference docs (`.claude/commands/rnc-*.md`) e o trecho relevante do `escopo-sistema-rnc.md`, delegar a escrita de testes ao agente `criar-testes`, validar os testes via agente `conferir-testes`, **marcar como 🔄 em andamento no `backlog-sistema-rnc.md` os itens da seção Backlog do plano**, implementar a solução na ordem **domínio → dados → web** e atualizar os reference docs. Você nunca executa testes nem migrações, e nunca marca ✅ (isso é do `/commit-semantico`) — apenas avisa o usuário ao final.

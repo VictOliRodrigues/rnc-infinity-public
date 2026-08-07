@@ -1,0 +1,40 @@
+# Contexto de build do Docker — mantém a imagem enxuta e evita vazar segredos.
+# As dependências são reinstaladas dentro da imagem a partir do lockfile.
+
+# Dependências e stores
+**/node_modules
+.pnpm-store/
+
+# Saídas de build / cache
+**/.next
+**/out
+**/dist
+**/build
+**/*.tsbuildinfo
+**/coverage
+
+# Prisma client gerado localmente (regerado no build da imagem)
+**/generated/
+*.db
+*.db-journal
+
+# Segredos: NUNCA entram no contexto de build. O compose injeta via env.
+.env
+.env.local
+.env.*.local
+
+# Git e metadados do repo
+.git
+.gitignore
+
+# Ferramentas / agentes / documentação (não necessários para o build)
+.claude/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Sistema operacional / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

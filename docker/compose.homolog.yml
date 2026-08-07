@@ -1,0 +1,140 @@
+# Stack de HOMOLOGAÇÃO do Sistema de RNC + RAC — T10.4 (A10).
+#
+# ⚠️ PERFIL LAN (homologação em Docker Desktop). A homologação do perfil VPS é
+# feita num ambiente/projeto próprio do Coolify — ver docs/deploy-coolify.md. Esta
+# stack não sobe Caddy nem HTTPS; é descartável e sem backup, de propósito.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# POR QUE ESTA STACK EXISTE
+# ─────────────────────────────────────────────────────────────────────────────
+# Um roteiro de homologação completo consome de 6 a 10 RNC e de 4 a 6 RAC.
+# Rodado na base que vira produção, `0001/2026` a `0010/2026` nasceriam como
+# documentos de TESTE que **não podem ser apagados** — RNC nunca é excluído
+# (§9), o máximo é cancelar com justificativa —, e o primeiro RNC real da
+# empresa começaria em `0011/2026`, com dez cancelamentos de teste na frente
+# dele no histórico e na trilha de auditoria.
+#
+# Aqui, homologa-se à vontade: banco próprio (`rnc_homolog`), volume próprio,
+# porta própria e nome de projeto próprio (`rnc-homolog`). Nada toca a stack de
+# produção — nem o volume, nem a rede, nem os contêineres.
+#
+# ⚠️ NÃO TEM BACKUP, de propósito. Isto é ambiente descartável; um serviço de
+# backup aqui só encheria a pasta de dumps de dados de teste.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# COMO USAR
+# ─────────────────────────────────────────────────────────────────────────────
+#   # 1. Subir (usa o mesmo .env; o que precisa ser diferente está fixado aqui)
+#   docker compose --env-file .env -f docker/compose.homolog.yml up -d --build
+#
+#   # 2. Semear (cria o RGQ e o setor da Qualidade no banco de homologação)
+#   docker compose --env-file .env -f docker/compose.homolog.yml --profile seed run --rm seed
+#
+#   # 3. Homologar em http://<ip-do-servidor>:8092  (docs/roteiro-homologacao.md)
+#
+#   # 4. DESTRUIR, antes do go-live — o `-v` aqui é obrigatório, não opcional:
+#   #    sem ele o volume de homologação fica no servidor para sempre.
+#   docker compose --env-file .env -f docker/compose.homolog.yml down -v
+
+# Nome de projeto PRÓPRIO: é o que impede o Compose de tratar estes contêineres
+# como os de produção e recriá-los por cima. Sem esta linha, um `up` daqui
+# derrubaria o sistema de verdade.
+name: rnc-homolog
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rnc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      # Fixo, e NÃO vindo do .env: o banco de homologação não pode se chamar
+      # como o de produção nem por acidente de configuração.
+      POSTGRES_DB: rnc_homolog
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - rnc_homolog_pgdata:/var/lib/postgresql/data
+    # Sem publicação de porta: nada fora do Compose precisa falar com este banco,
+    # e uma porta a menos é uma chance a menos de apontar ferramenta para o
+    # banco errado.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rnc} -d rnc_homolog"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rnc}:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@db:5432/rnc_homolog?schema=public
+      TZ: ${TZ:-America/Sao_Paulo}
+      NODE_ENV: production
+      SESSION_SECRET: ${SESSION_SECRET:?defina SESSION_SECRET no .env}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      # As duas séries partem de 1 aqui também: é o comportamento que a
+      # homologação precisa exercitar (o primeiro documento tem de sair
+      # `0001/2026` e `RAC 0001/2026`).
+      RNC_SEQ_INICIAL: "1"
+      RAC_SEQ_INICIAL: "1"
+    expose:
+      - "3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('node:http').get({host:'127.0.0.1',port:3000,path:'/login'},(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+
+  seed:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+      target: seeder
+    profiles: ["seed"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rnc}:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@db:5432/rnc_homolog?schema=public
+      TZ: ${TZ:-America/Sao_Paulo}
+      RNC_SEQ_INICIAL: "1"
+      RAC_SEQ_INICIAL: "1"
+      SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
+      SEED_ADMIN_SENHA_TEMPORARIA: ${SEED_ADMIN_SENHA_TEMPORARIA:?defina a senha temporária do admin no .env}
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+    # Porta PRÓPRIA (8092), separada da de produção (8091): as duas stacks podem
+    # ficar de pé ao mesmo tempo durante a homologação, e quem abre o navegador
+    # sabe em qual está pela porta.
+    ports:
+      - "${HOMOLOG_PORT:-8092}:80"
+    volumes:
+      # O MESMO Caddyfile de produção — é ele que a homologação precisa provar.
+      # Um proxy diferente aqui validaria uma configuração que não vai subir.
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - rnc_homolog_caddy_data:/data
+      - rnc_homolog_caddy_config:/config
+
+volumes:
+  rnc_homolog_pgdata:
+  rnc_homolog_caddy_data:
+  rnc_homolog_caddy_config:

@@ -1,0 +1,41 @@
+# Dependências
+node_modules/
+.pnpm-store/
+
+# Saídas de build
+dist/
+build/
+*.tsbuildinfo
+
+# Next.js (apps/web)
+apps/web/.next/
+apps/web/out/
+apps/web/next-env.d.ts
+
+# Prisma — client gerado (quando emitido dentro do repo) e dumps locais
+**/generated/
+*.db
+*.db-journal
+
+# Variáveis de ambiente (o .env.example fica versionado)
+.env
+.env.local
+.env.*.local
+
+# Cobertura de testes
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Formulário de referência do RAC (FOR 005) — usado só no desenvolvimento da E11/E12, não versionar
+FOR_005_REGISTRO_DE_ACAO_CORRETIVA_VER_01.xlsx
+
+# Sistema operacional / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

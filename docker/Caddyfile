@@ -1,0 +1,95 @@
+# Reverse proxy do Sistema de RNC (escopo §8) — T10.2.
+#
+# ⚠️ PERFIL LAN apenas. Este Caddy é o proxy do perfil de rede local (HTTP simples,
+# IP:porta). Na VPS pública quem faz o proxy é o Traefik do Coolify (Force HTTPS,
+# Let's Encrypt, forwardedHeaders default) — ver docs/deploy-coolify.md, passos 7–10.
+# Não misture os dois: no perfil VPS este arquivo não é usado.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# POR QUE O ENDEREÇO É `:80` (curinga) E NÃO UM NOME
+# ─────────────────────────────────────────────────────────────────────────────
+# Este é o comentário mais importante do arquivo. No Caddy v2 o endereço do site
+# vira um MATCHER DE HOST: um bloco escrito `http://rnc.local, http://localhost`
+# só executa quando o cabeçalho `Host` da requisição é exatamente um desses dois.
+#
+# O acesso decidido na T10.2 é por IP:porta (sem DNS, sem entrada no hosts das
+# estações). Um navegador apontado para `http://192.168.1.50:8091` manda
+# `Host: 192.168.1.50:8091`, que não casa com nome nenhum — NENHUMA rota executa
+# e o Caddy responde 404 de corpo vazio para a aplicação inteira, /login
+# inclusive. O sintoma engana: `docker compose ps` mostra tudo `Up`, a porta
+# responde, e mesmo assim ninguém entra.
+#
+# `:80` não carrega matcher de host algum. Casa IP literal, `localhost`, e
+# também qualquer nome que venha a existir no DNS interno depois — sem nova
+# edição aqui e sem novo deploy.
+#
+# Rede local apenas, sem exposição à internet (§9). HTTP simples: a decisão da
+# T10.2 saiu, e está registrada no bloco comentado do fim deste arquivo.
+
+{
+	# Sem TLS automático: HTTP simples em rede interna (T10.2). Com isto ligado
+	# o Caddy tentaria emitir certificado para o nome do site e falharia em loop.
+	auto_https off
+	# Sem API de administração exposta na 2019 dentro do contêiner.
+	admin off
+}
+
+:80 {
+	encode gzip
+
+	# Log de acesso em JSON no stdout — é o que `docker compose logs proxy`
+	# mostra. JSON (e não `console`) porque a linha traz o IP de origem e o
+	# status de cada requisição em campos separados, legíveis sem parser.
+	log {
+		output stdout
+		format json
+	}
+
+	reverse_proxy web:3000 {
+		# ── A garantia que torna o campo `ip` do LogAuditoria confiável ──
+		#
+		# SEM valor de `+` na frente: `header_up X-Forwarded-For {remote_host}`
+		# SOBRESCREVE o cabeçalho; `header_up +X-Forwarded-For …` ACRESCENTARIA
+		# um endereço ao que o cliente mandou. A diferença é a regra inteira:
+		# `lib/auditoria.ts` lê o PRIMEIRO endereço da cadeia, então acrescentar
+		# deixaria o valor forjado pelo cliente em primeiro lugar.
+		#
+		# Sem isto, uma estação da rede que envie `X-Forwarded-For: 10.0.0.99`
+		# grava `10.0.0.99` numa tabela append-only que ninguém pode corrigir.
+		# `{remote_host}` é o IP real da conexão TCP, que o cliente não escolhe.
+		#
+		# A garantia vale ENQUANTO o acesso passar por aqui: publicar a porta do
+		# serviço `web` direto no host a anula (por isso `web` só tem `expose`).
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# HTTPS interno — preparado, NÃO ligado (fora do escopo da E10)
+# ─────────────────────────────────────────────────────────────────────────────
+# No dia em que houver certificado (CA interna da empresa ou certificado
+# comprado para um nome real), são quatro passos, nesta ordem:
+#
+#   1. Remover `auto_https off` do bloco global acima.
+#   2. Publicar a 443 no serviço `proxy` do compose (`- "443:443"`), além da
+#      porta atual.
+#   3. Virar `SESSION_COOKIE_SECURE="true"` no `.env` e recriar o `web`.
+#      ATENÇÃO À ORDEM: `secure=true` ANTES de o HTTPS estar de pé faz o
+#      navegador descartar o cookie de sessão em silêncio — o login para de
+#      funcionar sem mensagem de erro nenhuma.
+#   4. Descomentar o bloco abaixo e trocar o nome; manter também o `:80` acima
+#      se o acesso por IP tiver de continuar valendo durante a transição.
+#
+# rnc.suaempresa.local {
+# 	encode gzip
+# 	log {
+# 		output stdout
+# 		format json
+# 	}
+# 	tls /etc/caddy/certs/rnc.crt /etc/caddy/certs/rnc.key
+# 	reverse_proxy web:3000 {
+# 		header_up X-Forwarded-For {remote_host}
+# 		header_up X-Real-IP {remote_host}
+# 	}
+# }

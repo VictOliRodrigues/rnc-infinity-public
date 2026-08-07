@@ -1,0 +1,365 @@
+// Sistema de RNC + RAC — schema Prisma (PostgreSQL 16).
+//
+// Modelo de dados: escopo seção 7 (RNC) e escopo do módulo RAC §10 (RAC).
+// Modelos: Setor, Usuario, Rnc, LogAuditoria e — desde E11 · T11.1 — Rac e
+// RacAcao. Enums replicados IDÊNTICOS aos de @rnc/core: StatusRnc,
+// TipoNaoConformidade, Disposicao, Papel + StatusRac, FormaDeteccao,
+// TipoAcaoRac (os valores gravados no banco são os nomes dos membros — manter
+// em sincronia; a conferência é `apps/web/test/enums-interop.test.ts`).
+//
+// Regras de fundação registradas aqui:
+//  - Numeração: número derivado de (ano, sequencial), com único (ano, sequencial).
+//  - LogAuditoria nasce append-only (imutabilidade imposta pela camada de escrita, T8.1).
+//  - dataAbertura é imutável por convenção (imposta pelas regras de edição/assinatura).
+//  - Nada é excluído fisicamente: Usuario/Setor inativam; Rnc no máximo CANCELADA.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────── Enums (idênticos a @rnc/core) ───────────────────────────
+
+enum Papel {
+  COMUM
+  LIDER_SETOR
+  RGQ
+}
+
+enum StatusRnc {
+  ABERTA
+  EM_TRATATIVA
+  AGUARDANDO_VERIFICACAO
+  ENCERRADA_EFICAZ
+  ENCERRADA_INEFICAZ
+  CANCELADA
+}
+
+enum TipoNaoConformidade {
+  PRODUTO_SERVICO
+  PROVEDORES_EXTERNOS
+  RECLAMACAO_CLIENTES
+  FALHA_PROCESSOS_INTERNOS
+}
+
+enum Disposicao {
+  CORRECAO
+  DEVOLUCAO_FORNECEDOR
+  RETORNO_SUSPENSAO_SERVICOS
+  INFORMACAO_CLIENTE
+  OUTRO
+}
+
+// Enums do RAC (FOR 005) — E11 · T11.1. Idênticos a @rnc/core/enums.
+enum StatusRac {
+  ABERTO
+  EM_TRATAMENTO
+  AGUARDANDO_VERIFICACAO
+  ENCERRADO_EFICAZ
+  ENCERRADO_INEFICAZ
+  CANCELADO
+}
+
+enum FormaDeteccao {
+  AUDITORIA_INTERNA
+  AUDITORIA_EXTERNA
+  REGISTRO_SAIDAS_NAO_CONFORMES
+  ANALISE_DESEMPENHO
+  PROCESSO
+  OUTROS
+}
+
+enum TipoAcaoRac {
+  IMEDIATA
+  CORRETIVA
+}
+
+// ─────────────────────────────────── Modelos ────────────────────────────────────────
+
+model Setor {
+  id       String   @id @default(cuid())
+  nome     String   @unique
+  ativo    Boolean  @default(true)
+  criadoEm DateTime @default(now())
+
+  usuarios Usuario[]
+
+  // Relações nomeadas: o Setor aparece em dois papéis dentro do Rnc.
+  rncsComoSetorEmitente    Rnc[] @relation("RncSetorEmitente")
+  rncsComoSetorResponsavel Rnc[] @relation("RncSetorResponsavel")
+
+  // RAC (E11 · T11.1): setor do responsável pelo processo e setor das ações do plano.
+  racsComoSetorResponsavelProcesso Rac[]     @relation("RacSetorResponsavelProcesso")
+  racAcoesSetor                    RacAcao[] @relation("RacAcaoSetor")
+}
+
+model Usuario {
+  id                 String    @id @default(cuid())
+  username           String    @unique
+  nome               String
+  senhaHash          String
+  setorId            String
+  papel              Papel     @default(COMUM)
+  ativo              Boolean   @default(true)
+  precisaTrocarSenha Boolean   @default(false)
+  ultimoLoginEm      DateTime?
+  // Momento da última troca de senha. `lib/sessao` recusa tokens cujo `iat`
+  // (emissão) é anterior a este carimbo: trocar a senha revoga as sessões
+  // abertas com a senha antiga. Nulo para quem nunca trocou (nada a revogar).
+  senhaAlteradaEm    DateTime?
+  criadoEm           DateTime  @default(now())
+  atualizadoEm       DateTime  @updatedAt
+
+  setor Setor @relation(fields: [setorId], references: [id])
+
+  // Relações nomeadas: o Usuario aparece em vários papéis dentro do Rnc.
+  rncsEmitidas    Rnc[] @relation("RncEmitente")
+  rncsResponsavel Rnc[] @relation("RncResponsavel")
+  rncsDesignadas  Rnc[] @relation("RncDesignadoPor")
+  rncsVerificadas Rnc[] @relation("RncRgq")
+  rncsCanceladas  Rnc[] @relation("RncCanceladoPor")
+
+  // RAC (E11 · T11.1): os papéis por registro do RAC (§3), todos designados na hora.
+  racsComoResponsavelProcesso Rac[]     @relation("RacResponsavelProcesso")
+  racsComoAnaliseResponsavel  Rac[]     @relation("RacAnaliseResponsavel")
+  racsVerificados             Rac[]     @relation("RacRgq")
+  racsCancelados              Rac[]     @relation("RacCanceladoPor")
+  racAcoesResponsavel         RacAcao[] @relation("RacAcaoResponsavel")
+  racAcoesConcluidas          RacAcao[] @relation("RacAcaoConcluidaPor")
+
+  logs LogAuditoria[]
+
+  @@index([setorId])
+}
+
+model Rnc {
+  id         String    @id @default(cuid())
+  numero     String
+  ano        Int
+  sequencial Int
+  status     StatusRnc @default(ABERTA)
+
+  // ── Emitente ────────────────────────────────────────────
+  emitenteId         String
+  emitenteSetorId    String
+  dataAbertura       DateTime              @default(now())
+  dataOcorrido       DateTime
+  tipos              TipoNaoConformidade[]
+  terceiroEnvolvido  String?
+  descricao          String
+  assinadoEmitenteEm DateTime?
+
+  // ── Tratativa ───────────────────────────────────────────
+  responsavelId         String?
+  responsavelSetorId    String?
+  designadoPorId        String?
+  designadoEm           DateTime?
+  disposicoes           Disposicao[]
+  disposicaoOutro       String?
+  descricaoDisposicao   String?
+  dataResolucao         DateTime?
+  assinadoResponsavelEm DateTime?
+
+  // ── Eficácia ────────────────────────────────────────────
+  rgqId           String?
+  dataReinspecao  DateTime?
+  solucaoAdequada Boolean?
+  // E11 · T11.1 — renomeado de `numeroRac` para `numeroRacLegado` (RENAME COLUMN).
+  // Nota legada de leitura (§8): o número da RAC como TEXTO livre, para RAC que
+  // só existem em papel. O vínculo REAL vive em `Rac.rncOrigemId`; o(s) RAC
+  // gerado(s) são derivados dele, via `racsOriginados`. Neste plano o campo
+  // preserva o comportamento do E7 (a verificação ineficaz ainda grava aqui); a
+  // troca por "abrir/vincular um RAC real" (§8) é do Plano 2 (T11.3).
+  numeroRacLegado String?
+  observacoes     String?
+  assinadoRgqEm   DateTime?
+
+  // ── Cancelamento ────────────────────────────────────────
+  // DESVIO CONSCIENTE do modelo do escopo §7, que não prevê estes campos (E7 · T7.3).
+  // §6 exige justificativa para cancelar, e uma justificativa que não é gravada
+  // não é justificativa. Guardá-la só no LogAuditoria (a) dependeria de T8.1, que
+  // ainda não existe, e (b) obrigaria o detalhe a ler o log para explicar por que
+  // o documento está cancelado — o log é a TRILHA, não o documento.
+  // Reaproveitar rgqId/assinadoRgqEm/observacoes está fora de questão: são os
+  // campos da seção 3 e o cancelamento apareceria como verificação de eficácia no
+  // detalhe e no FOR 004 impresso (E9).
+  // Sem índice novo: `status` já é indexado e nada consulta por quem cancelou.
+  canceladoPorId             String?
+  canceladoEm                DateTime?
+  justificativaCancelamento  String?
+
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  // Relações nomeadas (Usuario e Setor aparecem em múltiplos papéis).
+  emitente         Usuario  @relation("RncEmitente", fields: [emitenteId], references: [id])
+  emitenteSetor    Setor    @relation("RncSetorEmitente", fields: [emitenteSetorId], references: [id])
+  responsavel      Usuario? @relation("RncResponsavel", fields: [responsavelId], references: [id])
+  responsavelSetor Setor?   @relation("RncSetorResponsavel", fields: [responsavelSetorId], references: [id])
+  designadoPor     Usuario? @relation("RncDesignadoPor", fields: [designadoPorId], references: [id])
+  rgq              Usuario? @relation("RncRgq", fields: [rgqId], references: [id])
+  canceladoPor     Usuario? @relation("RncCanceladoPor", fields: [canceladoPorId], references: [id])
+
+  // RAC (E11 · T11.1): os RAC originados por este RNC. Um RNC pode originar
+  // vários RAC ao longo do tempo; o vínculo escalar vive no lado do RAC
+  // (`Rac.rncOrigemId`). O detalhe do RNC lista estes RAC (§8).
+  racsOriginados Rac[] @relation("RncRacsOriginados")
+
+  logs LogAuditoria[]
+
+  @@unique([ano, sequencial])
+  @@index([status])
+  @@index([emitenteId])
+  @@index([responsavelId])
+  @@index([emitenteSetorId])
+  @@index([responsavelSetorId])
+}
+
+// ─────────────────────────────── RAC (FOR 005) — E11 · T11.1 ─────────────────────────────
+//
+// O modelo COMPLETO do RAC nasce numa migração só (`rac_e_numero_rac_legado`),
+// do mesmo jeito que a T1.2 criou o `Rnc` inteiro: todos os campos de §10,
+// inclusive os da verificação (campo 10) e do cancelamento, que só a E12
+// passará a ESCREVER. `criarRac` (T11.1) grava apenas a abertura.
+//
+// DESVIO CONSCIENTE do modelo de §10: os três campos de cancelamento
+// (`canceladoPorId`, `canceladoEm`, `justificativaCancelamento`), idêntico ao do
+// RNC/E7 — §9 exige justificativa para cancelar e ela precisa morar no
+// documento, não só no log (o log é a trilha). A auditoria do RAC é E12: NÃO há
+// `LogAuditoria.racId` aqui, e `criarRac` não grava log.
+model Rac {
+  id         String    @id @default(cuid())
+  numero     String
+  ano        Int
+  sequencial Int
+  status     StatusRac @default(ABERTO)
+
+  // ── Abertura (§7.1) ─────────────────────────────────────
+  dataDeteccao               DateTime
+  dataAbertura               DateTime      @default(now())
+  responsavelProcessoId      String
+  responsavelProcessoSetorId String
+  formaDeteccao              FormaDeteccao
+  // nº da AI/AE, o processo ou a descrição — condicional à forma escolhida (§7.1).
+  formaDeteccaoRef           String?
+
+  // Vínculos (§8 / §4). O RAC nasce ligado a NO MÁXIMO um RNC (ou a nenhum);
+  // `novaAcaoDeId` só é usado na E12 (Nova Ação encadeada).
+  rncOrigemId String?
+  novaAcaoDeId String?
+
+  // ── Não conformidade (campos 1, 2) ──────────────────────
+  descricaoNc String
+  abrangencia String
+
+  // ── Ação imediata e análise (campos 3, 4) — E12 ─────────
+  acaoImediataEficaz            Boolean?
+  analiseResponsavelId          String?
+  analiseData                   DateTime?
+  analiseObs                    String?
+  assinadoResponsavelProcessoEm DateTime?
+
+  // ── Causa raiz (campo 5) — E12 ─────────────────────────
+  // Anulável porque só é preenchida na CONCLUSÃO do tratamento (etapa 2), não
+  // por trilha: a causa raiz é obrigatória em todo RAC, eficaz ou não.
+  causaRaiz String?
+
+  // ── Desdobramentos ISO (campos 7, 8, 9) — E12 ───────────
+  atualizarRiscos         Boolean?
+  podeOutrosProcessos     Boolean?
+  podeOutrosProcessosDesc String?
+  necessitaMudancaSg      Boolean?
+
+  // ── Verificação (campo 10) — E12 ────────────────────────
+  rgqId          String?
+  implementado   Boolean?
+  eficaz         Boolean?
+  verificacaoObs String?
+  assinadoRgqEm  DateTime?
+
+  // ── Cancelamento (desvio consciente, como no RNC/E7) ────
+  canceladoPorId            String?
+  canceladoEm               DateTime?
+  justificativaCancelamento String?
+
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  // Relações nomeadas (Usuario e Setor aparecem em múltiplos papéis).
+  responsavelProcesso      Usuario @relation("RacResponsavelProcesso", fields: [responsavelProcessoId], references: [id])
+  responsavelProcessoSetor Setor   @relation("RacSetorResponsavelProcesso", fields: [responsavelProcessoSetorId], references: [id])
+  analiseResponsavel       Usuario? @relation("RacAnaliseResponsavel", fields: [analiseResponsavelId], references: [id])
+  rgq                      Usuario? @relation("RacRgq", fields: [rgqId], references: [id])
+  canceladoPor             Usuario? @relation("RacCanceladoPor", fields: [canceladoPorId], references: [id])
+
+  // Vínculo com o RNC de origem (§8) e a cadeia de Nova Ação (auto-relação, §4).
+  rncOrigem  Rnc?  @relation("RncRacsOriginados", fields: [rncOrigemId], references: [id])
+  novaAcaoDe Rac?  @relation("RacNovaAcao", fields: [novaAcaoDeId], references: [id])
+  novasAcoes Rac[] @relation("RacNovaAcao")
+
+  acoes RacAcao[] @relation("RacAcaoDoRac")
+
+  // Trilha de auditoria do RAC (E12 · T12.3).
+  logs LogAuditoria[]
+
+  @@unique([ano, sequencial])
+  @@index([status])
+  @@index([responsavelProcessoId])
+  @@index([responsavelProcessoSetorId])
+  @@index([rncOrigemId])
+  @@index([novaAcaoDeId])
+}
+
+// Linhas do plano de ação do RAC (campos 3 e 6) — E11 · T11.1 (modelo); as
+// escritas (marcar concluída) são da E12.
+model RacAcao {
+  id            String      @id @default(cuid())
+  racId         String
+  tipo          TipoAcaoRac
+  descricao     String
+  responsavelId String
+  setorId       String?
+  prazo         DateTime
+
+  concluida     Boolean   @default(false)
+  concluidaEm   DateTime?
+  concluidaPorId String?
+
+  criadoEm DateTime @default(now())
+
+  rac          Rac     @relation("RacAcaoDoRac", fields: [racId], references: [id])
+  responsavel  Usuario @relation("RacAcaoResponsavel", fields: [responsavelId], references: [id])
+  setor        Setor?  @relation("RacAcaoSetor", fields: [setorId], references: [id])
+  concluidaPor Usuario? @relation("RacAcaoConcluidaPor", fields: [concluidaPorId], references: [id])
+
+  @@index([racId])
+  @@index([responsavelId])
+  @@index([setorId])
+}
+
+model LogAuditoria {
+  id        String   @id @default(cuid())
+  rncId     String?
+  // Trilha do RAC (E12 · T12.3). Anulável e mutuamente exclusivo com `rncId`:
+  // uma linha nunca tem os dois preenchidos. A imutabilidade (triggers
+  // append-only de `log_auditoria_append_only`) já cobre a tabela inteira —
+  // nenhum trigger novo.
+  racId     String?
+  usuarioId String
+  acao      String
+  detalhe   Json
+  ip        String
+  criadoEm  DateTime @default(now())
+
+  rnc     Rnc?    @relation(fields: [rncId], references: [id])
+  rac     Rac?    @relation(fields: [racId], references: [id])
+  usuario Usuario @relation(fields: [usuarioId], references: [id])
+
+  @@index([rncId])
+  @@index([racId])
+  @@index([usuarioId])
+}
